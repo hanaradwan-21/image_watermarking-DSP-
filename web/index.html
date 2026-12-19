@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Invisible Image Watermarking — DWT + GA</title>
+  <style>
+    :root {
+      --navy: #0f172a;
+      --slate: #1e293b;
+      --teal: #0d9488;
+      --teal-dark: #0f766e;
+      --mint: #5eead4;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --ok-bg: #ecfdf5;
+      --ok-fg: #065f46;
+      --bad-bg: #fef2f2;
+      --bad-fg: #991b1b;
+    }
+    * { box-sizing: border-box; font-family: "Segoe UI", Tahoma, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; }
+    .container { max-width: 1080px; margin: auto; }
+    header {
+      background: linear-gradient(135deg, var(--navy), var(--slate));
+      color: #fff; padding: 22px 26px; border-radius: 18px;
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 12px; margin-bottom: 18px;
+    }
+    header h1 { margin: 0 0 6px; font-size: 22px; }
+    header p { margin: 0; color: var(--mint); font-size: 14px; }
+    .tabs { display: flex; gap: 10px; margin-bottom: 18px; }
+    .tab-btn {
+      background: #fff; color: var(--navy); border: 1px solid var(--border);
+      padding: 11px 20px; border-radius: 12px; font-weight: 700; cursor: pointer;
+    }
+    .tab-btn.active { background: var(--teal); color: #fff; border-color: var(--teal); }
+    .card {
+      background: var(--card); border-radius: 18px; padding: 22px;
+      border: 1px solid var(--border); box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
+      margin-bottom: 18px;
+    }
+    .card h2 { margin: 0 0 14px; font-size: 18px; }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 14px; }
+    input[type="file"], input[type="text"], input[type="number"], select {
+      width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1;
+      border-radius: 10px; background: #f8fafc; margin-bottom: 12px;
+    }
+    .checkbox-row { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; font-size: 14px; }
+    .btn {
+      background: var(--teal); color: #fff; border: none; padding: 12px 20px;
+      border-radius: 11px; font-weight: 700; cursor: pointer; font-size: 14px;
+    }
+    .btn:hover { background: var(--teal-dark); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn.secondary { background: var(--slate); }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+    .metrics { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
+    .badge {
+      background: #f0fdfa; border: 1px solid var(--mint); color: var(--navy);
+      padding: 8px 14px; border-radius: 10px; font-weight: 700; font-size: 13px;
+    }
+    .verdict { padding: 12px 16px; border-radius: 12px; font-weight: 700; margin-bottom: 14px; }
+    .verdict.ok { background: var(--ok-bg); color: var(--ok-fg); border: 1px solid #a7f3d0; }
+    .verdict.bad { background: var(--bad-bg); color: var(--bad-fg); border: 1px solid #fecaca; }
+    .compare-box {
+      position: relative; width: 100%; max-width: 512px; aspect-ratio: 1 / 1;
+      border-radius: 14px; overflow: hidden; border: 1px solid var(--border); margin: 12px 0;
+    }
+    .compare-box img {
+      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+    }
+    .compare-after-wrap {
+      position: absolute; inset: 0; width: 50%; overflow: hidden;
+    }
+    .compare-after-wrap img { width: 512px; max-width: none; }
+    .img-card { border: 1px solid var(--border); border-radius: 14px; padding: 12px; text-align: center; }
+    .img-card img { width: 100%; max-width: 320px; border-radius: 10px; image-rendering: pixelated; }
+    .status { margin-top: 10px; font-size: 14px; color: var(--muted); }
+    .hidden { display: none; }
+    pre {
+      background: var(--navy); color: #e2e8f0; padding: 14px; border-radius: 12px;
+      overflow-x: auto; font-size: 12px; direction: ltr; text-align: left;
+    }
+    @media (max-width: 780px) { .grid, .grid-3 { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>نظام العلامة المائية غير المرئية (DWT + GA)</h1>
+        <p>إخفاء في Y (نطاق LL4) • استخراج بالمفتاح • التحقق تحت الهجمات</p>
+      </div>
+      <div class="badge" id="healthBadge">جاري فحص السيرفر...</div>
+    </header>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="embedTab">1) إخفاء العلامة (Embed)</button>
+      <button class="tab-btn" data-tab="verifyTab">2) التحقق والهجمات (Verify)</button>
+    </div>
+
+    <!-- TAB 1: EMBED -->
+    <section id="embedTab">
+      <div class="card">
+        <h2>إدخال بيانات الإخفاء</h2>
+        <div class="grid">
+          <div>
+            <label>صورة الغلاف (Cover Image)</label>
+            <input type="file" id="coverInput" accept="image/*" />
+          </div>
+          <div>
+            <label>صورة العلامة المائية (Watermark)</label>
+            <input type="file" id="wmInput" accept="image/*" />
+          </div>
+          <div>
+            <label>اسم المالك (Owner)</label>
+            <input type="text" id="ownerInput" placeholder="Hana Radwan" />
+          </div>
+          <div>
+            <label>Seed (اختياري — فارغ لعشوائي)</label>
+            <input type="number" id="seedInput" placeholder="42" />
+          </div>
+        </div>
+        <div class="checkbox-row">
+          <input type="checkbox" id="useGaInput" checked />
+          <label for="useGaInput" style="margin:0;">تفعيل الخوارزمية الجينية (GA) لتحسين (Q, S1, S2)</label>
+        </div>
+        <button class="btn" id="embedBtn">إخفاء العلامة الآن</button>
+        <div class="status" id="embedStatus"></div>
+      </div>
+
+      <div class="card hidden" id="embedResultCard">
+        <h2>نتيجة الإخفاء والمقارنة</h2>
+        <div class="metrics" id="embedMetrics"></div>
+
+        <label>مقارنة تفاعلية (Before = الغلاف / After = المدمجة)</label>
+        <input type="range" id="compareSlider" min="0" max="100" value="50" style="max-width:512px;" />
+        <div class="compare-box">
+          <img id="coverPreview" alt="Cover" />
+          <div class="compare-after-wrap" id="afterWrap">
+            <img id="watermarkedPreview" alt="Watermarked" />
+          </div>
+        </div>
+
+        <div class="actions">
+          <button class="btn" id="downloadImgBtn">تحميل watermarked.png</button>
+          <button class="btn secondary" id="downloadKeyBtn">تحميل key.json</button>
+          <button class="btn secondary" id="sendToVerifyBtn">نقل النتيجة والمفتاح للتحقق</button>
+        </div>
+
+        <h3 style="margin-top:18px;">محتوى key.json</h3>
+        <pre id="keyJsonPreview"></pre>
+      </div>
+    </section>
+
+    <!-- TAB 2: VERIFY -->
+    <section id="verifyTab" class="hidden">
+      <div class="card">
+        <h2>التحقق من الملكية واختبار الهجمات</h2>
+        <div class="grid">
+          <div>
+            <label>الصورة المشكوك فيها (Suspect Image)</label>
+            <input type="file" id="suspectInput" accept="image/*" />
+          </div>
+          <div>
+            <label>ملف المفتاح (key.json)</label>
+            <input type="file" id="keyFileInput" accept=".json,application/json" />
+          </div>
+          <div>
+            <label>نوع الهجوم (Attack)</label>
+            <select id="attackSelect">
+              <option value="baseline">baseline (بدون هجوم)</option>
+              <option value="gaussian_noise">gaussian_noise (sigma = 3)</option>
+              <option value="jpeg_q35">jpeg_q35</option>
+              <option value="rescale_50">rescale_50</option>
+              <option value="box_blur_3x3">box_blur_3x3</option>
+            </select>
+          </div>
+          <div>
+            <label>Attack Seed</label>
+            <input type="number" id="attackSeedInput" value="0" />
+          </div>
+        </div>
+        <button class="btn" id="verifyBtn">استخراج والتحقق</button>
+        <div class="status" id="verifyStatus"></div>
+      </div>
+
+      <div class="card hidden" id="verifyResultCard">
+        <h2>تقرير التحقق</h2>
+        <div id="verdictBox" class="verdict"></div>
+        <div class="metrics" id="verifyMetrics"></div>
+        <div class="grid">
+          <div class="img-card">
+            <label>الصورة بعد الهجوم (إن وجد)</label>
+            <img id="testedImgPreview" alt="Tested Image" />
+          </div>
+          <div class="img-card">
+            <label>العلامة المستخرجة (Extracted 32x32)</label>
+            <img id="extractedWmPreview" alt="Extracted Watermark" />
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const API_BASE = window.location.origin.startsWith("http")
+      ? window.location.origin
+      : "http://127.0.0.1:8000";
+
+    let lastCoverB64 = null;
+    let lastWmImgB64 = null;
+    let lastKeyObj = null;
+
+    // Tabs
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("embedTab").classList.toggle("hidden", btn.dataset.tab !== "embedTab");
+        document.getElementById("verifyTab").classList.toggle("hidden", btn.dataset.tab !== "verifyTab");
+      });
+    });
+
+    // Health check
+    fetch(`${API_BASE}/api/health`)
+      .then((r) => r.json())
+      .then((d) => {
+        document.getElementById("healthBadge").textContent =
+          `API Online • Threshold: ${Number(d.ownership_ber_threshold).toFixed(4)}`;
+      })
+      .catch(() => {
+        document.getElementById("healthBadge").textContent = "API Offline";
+      });
+
+    // Slider
+    const slider = document.getElementById("compareSlider");
+    slider.addEventListener("input", () => {
+      document.getElementById("afterWrap").style.width = `${slider.value}%`;
+    });
+
+    // Embed
+    document.getElementById("embedBtn").addEventListener("click", async () => {
+      const coverFile = document.getElementById("coverInput").files[0];
+      const wmFile = document.getElementById("wmInput").files[0];
+      const owner = document.getElementById("ownerInput").value.trim();
+      const seed = document.getElementById("seedInput").value.trim();
+      const useGa = document.getElementById("useGaInput").checked;
+      const statusEl = document.getElementById("embedStatus");
+      const btn = document.getElementById("embedBtn");
+
+      if (!coverFile || !wmFile) {
+        statusEl.textContent = "اختاري صورة الغلاف وصورة العلامة الأول.";
+        return;
+      }
+
+      const fd = new FormData();
+      fd.append("cover", coverFile);
+      fd.append("watermark", wmFile);
+      fd.append("owner", owner);
+      if (seed !== "") fd.append("seed", seed);
+      fd.append("use_ga", useGa ? "true" : "false");
+
+      btn.disabled = true;
+      statusEl.textContent = "جاري الإخفاء وتشغيل GA...";
+
+      try {
+        const res = await fetch(`${API_BASE}/api/embed`, { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "فشل الإخفاء");
+
+        lastCoverB64 = data.cover_png_base64;
+        lastWmImgB64 = data.watermarked_png_base64;
+        lastKeyObj = data.key;
+
+        document.getElementById("coverPreview").src = `data:image/png;base64,${lastCoverB64}`;
+        document.getElementById("watermarkedPreview").src = `data:image/png;base64,${lastWmImgB64}`;
+        document.getElementById("keyJsonPreview").textContent = JSON.stringify(lastKeyObj, null, 2);
+
+        const psnr = data.metrics?.psnr != null ? Number(data.metrics.psnr).toFixed(2) : "-";
+        const ssim = data.metrics?.ssim != null ? Number(data.metrics.ssim).toFixed(4) : "-";
+        const q = data.key?.Q != null ? Number(data.key.Q).toFixed(2) : "-";
+        document.getElementById("embedMetrics").innerHTML = `
+          <div class="badge">PSNR: ${psnr} dB</div>
+          <div class="badge">SSIM: ${ssim}</div>
+          <div class="badge">Q: ${q}</div>
+          <div class="badge">Seed: ${data.key?.seed ?? "-"}</div>
+        `;
+        document.getElementById("embedResultCard").classList.remove("hidden");
+        statusEl.textContent = "تم الإخفاء بنجاح.";
+      } catch (err) {
+        statusEl.textContent = "خطأ: " + err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    function base64ToFile(b64, filename, mime) {
+      const byteStr = atob(b64);
+      const arr = new Uint8Array(byteStr.length);
+      for (let i = 0; i < byteStr.length; i++) arr[i] = byteStr.charCodeAt(i);
+      return new File([arr], filename, { type: mime });
+    }
+
+    document.getElementById("downloadImgBtn").addEventListener("click", () => {
+      if (!lastWmImgB64) return;
+      const a = document.createElement("a");
+      a.href = `data:image/png;base64,${lastWmImgB64}`;
+      a.download = "watermarked.png";
+      a.click();
+    });
+
+    document.getElementById("downloadKeyBtn").addEventListener("click", () => {
+      if (!lastKeyObj) return;
+      const blob = new Blob([JSON.stringify(lastKeyObj, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "key.json";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById("sendToVerifyBtn").addEventListener("click", () => {
+      if (!lastWmImgB64 || !lastKeyObj) return;
+      const imgFile = base64ToFile(lastWmImgB64, "watermarked.png", "image/png");
+      const keyFile = new File(
+        [JSON.stringify(lastKeyObj, null, 2)],
+        "key.json",
+        { type: "application/json" }
+      );
+      const dtImg = new DataTransfer();
+      dtImg.items.add(imgFile);
+      document.getElementById("suspectInput").files = dtImg.files;
+
+      const dtKey = new DataTransfer();
+      dtKey.items.add(keyFile);
+      document.getElementById("keyFileInput").files = dtKey.files;
+
+      document.querySelector('.tab-btn[data-tab="verifyTab"]').click();
+    });
+
+    // Verify
+    document.getElementById("verifyBtn").addEventListener("click", async () => {
+      const suspectFile = document.getElementById("suspectInput").files[0];
+      const keyFile = document.getElementById("keyFileInput").files[0];
+      const attack = document.getElementById("attackSelect").value;
+      const attackSeed = document.getElementById("attackSeedInput").value || "0";
+      const statusEl = document.getElementById("verifyStatus");
+      const btn = document.getElementById("verifyBtn");
+
+      if (!suspectFile || !keyFile) {
+        statusEl.textContent = "اختاري الصورة المشكوك فيها وملف key.json.";
+        return;
+      }
+
+      const fd = new FormData();
+      fd.append("suspect", suspectFile);
+      fd.append("key_file", keyFile);
+      fd.append("attack", attack);
+      fd.append("attack_seed", attackSeed);
+
+      btn.disabled = true;
+      statusEl.textContent = "جاري تطبيق الهجوم واستخراج العلامة...";
+
+      try {
+        const res = await fetch(`${API_BASE}/api/verify`, { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "فشل التحقق");
+
+        const verdictBox = document.getElementById("verdictBox");
+        verdictBox.className = `verdict ${data.is_owner ? "ok" : "bad"}`;
+        verdictBox.textContent = data.is_owner
+          ? `تم إثبات الملكية (Owner Verified)${data.owner ? " — " + data.owner : ""}`
+          : "تم رفض الملكية (Ownership Rejected — مفتاح خاطئ أو صورة غير مدمجة)";
+
+        document.getElementById("verifyMetrics").innerHTML = `
+          <div class="badge">BER: ${Number(data.ber).toFixed(6)}</div>
+          <div class="badge">NC: ${Number(data.nc).toFixed(4)}</div>
+          <div class="badge">Threshold: ${Number(data.threshold).toFixed(4)}</div>
+          <div class="badge">Attack: ${data.attack_applied}</div>
+        `;
+        document.getElementById("testedImgPreview").src = `data:image/png;base64,${data.tested_image_base64}`;
+        document.getElementById("extractedWmPreview").src = `data:image/png;base64,${data.extracted_wm_base64}`;
+        document.getElementById("verifyResultCard").classList.remove("hidden");
+        statusEl.textContent = "اكتمل التحقق.";
+      } catch (err) {
+        statusEl.textContent = "خطأ: " + err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
